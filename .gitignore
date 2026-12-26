@@ -1,0 +1,20 @@
+# Local upstream checkout, build products, backups and private configuration
+/upstream/
+/dist/
+/dist-*/
+/build/
+/.pio/
+**/.pio/
+**/__pycache__/
+*.bin
+*.uf2
+*.hex
+*.elf
+*.map
+*.zip
+*.sha256
+SHA256SUMS
+backup/
+.env
+.env.*
+/.venv/

@@ -1,0 +1,108 @@
+name: Secure 1.19.0c - source validation
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  crypto-gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: meshcore-dev/MeshCore
+          ref: cc2c3fa0e7e4af94dc0baeb966501174dc1538cf
+          path: upstream
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Mandatory KAT and wire tests
+        run: |
+          set -euo pipefail
+          pio pkg install --global --library 'rweather/Crypto@0.4.0'
+          lib="$HOME/.platformio/lib/Crypto"
+          python tests/legacy.py
+          g++ -std=c++17 -DHOST_BUILD -I"$lib" -Ioverlay/src -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie tests/check.cpp overlay/src/SecureGroupSelfTest.cpp "$lib"/{SHA256,Hash,Crypto,ChaChaPoly,ChaCha,Poly1305,AuthenticatedCipher,Cipher}.cpp -o /tmp/check
+          /tmp/check
+  verify:
+    needs: crypto-gate
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: V3
+            target: Heltec_v3_companion_radio_ble
+          - board: M1
+            target: ThinkNode_M1_companion_radio_ble
+          - board: Wio
+            target: WioTrackerL1_companion_radio_ble
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: meshcore-dev/MeshCore
+          ref: cc2c3fa0e7e4af94dc0baeb966501174dc1538cf
+          path: upstream
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Integrate and compile companion
+        working-directory: upstream
+        run: |
+          cp ../overlay/src/*.h src/
+          python ../integrate.py
+          git diff --check
+          python ../tests/ble_log.py .
+          pio run -e ${{ matrix.target }}
+      - name: Verify V3 application and partition layout
+        if: matrix.board == 'V3'
+        run: |
+          mkdir dist
+          cp kit/* SECURE.md dist/
+          python -m py_compile dist/flash.py
+          rm -r dist/__pycache__
+          cd upstream/.pio/build/Heltec_v3_companion_radio_ble
+          python ../../../../tests/layout.py
+          cp firmware.bin partitions.bin ../../../../dist
+          cd ../../../../dist
+          sha256sum *.bin *.py *.bat *.md | tee SHA256SUMS
+          python -B ../tests/installer.py .
+      - name: Package M1 application UF2
+        if: matrix.board == 'M1'
+        run: |
+          set -euo pipefail
+          mkdir dist-m1
+          build=upstream/.pio/build/ThinkNode_M1_companion_radio_ble
+          find "$build" -maxdepth 1 -type f -name 'firmware.*' -print
+          python upstream/bin/uf2conv/uf2conv.py "$build/firmware.hex" -c -o "$build/firmware.uf2" -f 0xADA52840
+          test -s "$build/firmware.uf2"
+          python tests/uf2_layout.py "$build/firmware.uf2"
+          cp "$build/firmware.uf2" dist-m1/MeshCore-Secure-1.19.0c-M1.uf2
+          cd dist-m1
+          sha256sum *.uf2 > SHA256SUMS
+      - name: Package Wio Tracker L1 application UF2
+        if: matrix.board == 'Wio'
+        run: |
+          set -euo pipefail
+          mkdir dist-wio
+          build=upstream/.pio/build/WioTrackerL1_companion_radio_ble
+          find "$build" -maxdepth 1 -type f -name 'firmware.*' -print
+          python upstream/bin/uf2conv/uf2conv.py "$build/firmware.hex" -c -o "$build/firmware.uf2" -f 0xADA52840
+          test -s "$build/firmware.uf2"
+          python tests/uf2_layout.py "$build/firmware.uf2" Wio
+          cp "$build/firmware.uf2" dist-wio/MeshCore-Secure-1.19.0c-WioTrackerL1.uf2
+          cd dist-wio
+          sha256sum *.uf2 > SHA256SUMS
