@@ -6,7 +6,10 @@ enum Mode { Blocked=-1, Legacy=0, Secure=1 };
 template<class Entry> Mode classify(const Entry& e) {
   size_t n=strnlen(e.name,32);
   if (!n || n==32) return Blocked;
-  if (n<3 || e.name[0]!='*' || e.name[n-1]!='#') return Legacy;
+  // Retired Secure syntax must fail closed, never become an AES group.
+  if (n>=3 && e.name[0]=='*' && e.name[n-1]=='#') return Blocked;
+  if (n<2 || e.name[0]!='<' || e.name[n-1]!='>') return Legacy;
+  if (n<3) return Blocked;
   static const uint8_t pub[]={139,51,135,233,197,205,234,106,201,229,237,186,161,21,205,114};
   static const uint8_t zero[16]={};
   auto k=e.channel.secret;

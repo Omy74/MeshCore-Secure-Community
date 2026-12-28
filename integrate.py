@@ -108,8 +108,7 @@ edit(m,'    p->payload_len=size;\n    return p;', '''    p->payload_len=size;
 
 # BLE-only compatibility, at the actual interface boundary (V3 also has Wi-Fi).
 edit('src/Mesh.h','  DispatcherAction onRecvPacket(Packet* pkt) override;', '''  DispatcherAction onRecvPacket(Packet* pkt) override;
-  int makeSecureEchoBle(const uint8_t* raw, int len, uint8_t* dest, size_t capacity, int& outlen);
-  void confirmSecureEchoBle(int slot) { if (slot>=0 && slot<8) secureEchoes[slot].len=0; }''')
+  int makeSecureEchoBle(const uint8_t* raw, int len, uint8_t* dest, size_t capacity, int& outlen);''')
 edit(m,'void Mesh::removeSelfFromPath(Packet* pkt) {', '''// Only used by the companion RX log. No packet pool or radio queue is involved.
 int Mesh::makeSecureEchoBle(const uint8_t* raw, int len, uint8_t* dest, size_t capacity, int& outlen) {
   outlen=0;
@@ -196,11 +195,37 @@ edit(c,'void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int le
         memcpy(out_frame+3,raw,len);
         originalLen=len+3;
       }
-      if (_serial->writeRxLogFrames(out_frame,originalLen,ble,viewLen+3))
-        confirmSecureEchoBle(slot);
+      // Preserve the cached self-echo until its original expiry or ring eviction.
+      // Each actual relayed reception can contribute a path to the BLE app.
+      _serial->writeRxLogFrames(out_frame,originalLen,ble,viewLen+3);
       memset(ble,0,sizeof ble);
       return;
     }
   }
 #endif
 ''')
+
+
+# Highlight only real Secure group previews; direct contacts and ordinary
+# group origins retain the exact upstream rendering.
+ui='src/helpers/ui/companion-new/UITask.cpp'
+edit(ui,'#include "UITask.h"','#include "UITask.h"\n#include <SecurePolicy.h>')
+edit(ui,'    char origin[62];','    char origin[62];\n    bool secure;')
+edit(ui,'  void addPreview(uint8_t path_count, const char* from_name, const char* msg) {',
+     '  void addPreview(uint8_t path_count, const char* from_name, const char* msg, bool secure=false) {')
+edit(ui,'    p->timestamp = _rtc->getCurrentTime();',
+     '    p->timestamp = _rtc->getCurrentTime();\n    p->secure = secure;')
+edit(ui,'    display.print(filtered_origin);\n\n    display.setCursor(0, 25);','''    if (p->secure) {
+      // The e-paper driver uses a baseline offset; leave room for descenders.
+      display.setColor(UIColor::primary_txt);
+      display.fillRect(0, 13, display.width(), display.isEink() ? 15 : 11);
+      display.setColor(UIColor::window_bkg);
+      display.drawTextEllipsized(1, 14, display.width()-2, filtered_origin);
+    } else {
+      display.print(filtered_origin);
+    }
+
+    display.setCursor(0, p->secure && display.isEink() ? 29 : 25);''')
+edit(ui,'  ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, channel_details.name, text);',
+     '''  ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, channel_details.name, text,
+      secure_group::classify(channel_details)==secure_group::Secure);''')

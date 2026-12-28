@@ -22,6 +22,10 @@ The version remains v1.19.0c; the date reflects integration time (UTC). Third-pa
 
 La versione rimane v1.19.0c; la data è quella dell'integrazione (UTC). Le dipendenze upstream non fissate possono cambiare. Il workflow contiene i test crittografici obbligatori e le verifiche delle schede.
 
+Before upgrading, remove retired Secure groups and ordinary groups using angle delimiters after backing up configuration; recreate `<Name>` groups with fresh dedicated keys only once all participants are updated.
+
+Prima di aggiornare, salva la configurazione ed elimina i vecchi gruppi Secure e quelli ordinari con delimitatori angolari; ricrea i gruppi `<Nome>` con chiavi nuove dedicate solo dopo aver aggiornato tutti i partecipanti.
+
 ## Target
 
 Compile only the exact target corresponding to your hardware. / Compilare solo il target corrispondente al proprio dispositivo.
@@ -68,6 +72,6 @@ Usare il bootloader UF2 compatibile già presente sulla scheda e la modalità di
 
 ## Verifiche / Validation
 
-Perform ordinary group and direct-message tests first, then test Secure traffic between two Secure devices on a dedicated test key. Verify legacy endpoints do not decode Secure messages in either direction and check actual repeater paths. No sensitive traffic during tests; remove test keys afterwards. See SECURE.md for limitations.
+Perform ordinary group and direct-message tests first, then test Secure traffic between two Secure devices on a dedicated test key. Verify legacy endpoints do not decode Secure messages in either direction and check multiple actual repeater paths for a single message; disconnect BLE and check the inverted header on Secure previews only. No sensitive traffic during tests; remove test keys afterwards. See SECURE.md for limitations.
 
-Provare prima gruppi normali e messaggi diretti, poi traffico Secure tra due dispositivi Secure con chiave dedicata di prova. Verificare che gli endpoint ufficiali non decifrino i messaggi Secure in entrambi i sensi e controllare i percorsi effettivi dei ripetitori. Evitare contenuti riservati durante le prove ed eliminare le chiavi di prova al termine.
+Provare prima gruppi normali e messaggi diretti, poi traffico Secure tra due dispositivi Secure con chiave dedicata di prova. Verificare che gli endpoint ufficiali non decifrino i messaggi Secure in entrambi i sensi e controllare i percorsi di più ripetitori per un singolo messaggio; scollegare BLE e verificare l'intestazione in negativo solo per le anteprime Secure. Evitare contenuti riservati durante le prove ed eliminare le chiavi di prova al termine.

@@ -10,7 +10,7 @@ struct Entry { char name[32]; struct { uint8_t secret[32]; } channel; };
 int main(){
  assert(secureGroupSelfTest());
  Entry table[3]={};
- Entry e={"*a#",{}};
+ Entry e={"<a>",{}};
  uint8_t pub[]={139,51,135,233,197,205,234,106,201,229,237,186,161,21,205,114};
  memcpy(e.channel.secret,pub,16); assert(classify(e)==Blocked);
  memset(e.channel.secret,0,32);
@@ -19,10 +19,18 @@ int main(){
  assert(classify(e)==Secure && allowed(table,3,0,e));
  table[0]=e;
  assert(!allowed(table,3,1,e));
- for(auto s: {"*a","a#","#a","*#","a"}) {
+ for(auto s: {"*a","a#","#a","*#","a","<a","a>","<",">"}) {
    strcpy(e.name,s);
    assert(classify(e)==Legacy && !allowed(table,3,1,e) && !allowed(table,3,0,e));
  }
+ for(auto s: {"*a#","<>","*old#"}) {
+   strcpy(e.name,s);
+   assert(classify(e)==Blocked && !allowed(table,3,1,e) && !allowed(table,3,0,e));
+ }
+ strcpy(e.name,"<renamed>");
+ assert(classify(e)==Secure && allowed(table,3,0,e) && !allowed(table,3,1,e));
+ e.channel.secret[16]=1; assert(classify(e)==Blocked); e.channel.secret[16]=0;
+ strcpy(e.name,"a");
  table[1]=e;
  assert(lookup(table,3,e.channel.secret)<0);
  table[1].channel.secret[0]++;
