@@ -162,7 +162,17 @@ print("Multiple BLE path reports, raw Wi-Fi and cache lifetime: OK")
 ui_root = upstream / "src/helpers/ui"
 ui = (ui_root / "companion-new/UITask.cpp").read_text()
 assert "addPreview(path_count, from.name, text);" in ui
-assert "secure_group::classify(channel_details)==secure_group::Secure" in ui
+assert "secure_group::classify(channel_details)" not in ui
+assert "addPreview(path_count, channel_details.name, text,\n      secure_authenticated);" in ui
+assert "onChannelMessageRecvWithSecurity(pkt,channel_details,text,false);" in ui
+mesh = (upstream / "src/Mesh.cpp").read_text()
+assert "if (len > 0) {  // success!\n            onGroupDataRecvWithSecurity(pkt, pkt->getPayloadType(), channels[j], data, len, mode > 0);" in mesh
+base = (upstream / "src/helpers/BaseChatMesh.cpp").read_text()
+assert "onGroupDataRecvWithSecurity(packet,type,channel,data,len,false);" in base
+assert "onChannelMessageRecvWithSecurity(channel, packet, timestamp, (const char *) &data[5], secure_authenticated);" in base
+companion = (upstream / "examples/companion_radio/MyMesh.cpp").read_text()
+assert "_listener->onChannelMessageRecvWithSecurity(pkt, channel_details, text, secure_authenticated);" in companion
+assert "onChannelMessageRecvWithSecurity(channel,pkt,timestamp,text,false);" in companion
 start = ui.index("class MsgPreviewScreen : public UIScreen {")
 end = ui.index("\nvoid UITask::begin(", start)
 preview = ui[start:end]
@@ -232,8 +242,8 @@ int main(){
         mesh::RTCClock rtc;
         MsgPreviewScreen q(&task,&rtc);
         q.addPreview(1,"<DirectContact>","direct"); // default: not Secure
-        q.addPreview(2,"Standard","ordinary",false);
-        q.addPreview(3,"<long_secure_channel_name>","secure body",true);
+        q.addPreview(2,"<LooksSecure>","ordinary",false);
+        q.addPreview(3,"long_secure_channel_name","secure body",true);
         q.render(display);
         assert(display.fills.size()==1);
         auto r=display.fills[0];
@@ -241,13 +251,13 @@ int main(){
         assert(r.color==UIColor::primary_txt);
         auto title=display.texts[2],body=display.texts[3];
         assert(title.y==14 && title.color==UIColor::window_bkg);
-        assert(title.s.find("(3) <long_secure")==0);
+        assert(title.s.find("(3) long_secure")==0);
         assert(title.x+display.getTextWidth(title.s.c_str())<=128);
         assert(body.s=="secure body" && body.color==UIColor::primary_txt);
         assert(body.y==(eink?29:25));
         assert(q.handleInput(KEY_NEXT));
         display.reset(); q.render(display);
-        assert(display.fills.empty() && display.texts[2].s=="(2) Standard:");
+        assert(display.fills.empty() && display.texts[2].s=="(2) <LooksSecure>:");
         assert(display.texts[3].y==25 && display.texts[3].s=="ordinary");
         assert(q.handleInput(KEY_NEXT));
         display.reset(); q.render(display);
@@ -260,3 +270,61 @@ int main(){
                     str(d / "preview.cpp"), "-o", str(d / "preview")], check=True)
     subprocess.run([str(d / "preview")], check=True)
 print("Secure preview inverse video, clipping, standard/direct and queue: OK")
+
+# Exercise the exact receive-loop dispatch with controlled decryption outcomes.
+# Wire authentication itself is exercised by the mandatory crypto gate.
+start = mesh.index("        for (int j = 0; j < num; j++) {\n          // decrypt, checking MAC is valid")
+end = mesh.index("        action = routeRecvPacket(pkt);", start)
+dispatch = mesh[start:end]
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "rx_security.cpp").write_text(r'''
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#define MAX_PACKET_PAYLOAD 184
+struct GroupChannel { int mode; uint8_t secret[32]; };
+struct Packet { uint8_t payload[184]={}; int payload_len=40; int getPayloadType(){return 5;} };
+int secure_result=0, legacy_result=0, secure_calls=0, legacy_calls=0, delivered=0;
+bool highlighted=false;
+int groupMode(const GroupChannel& channel){return channel.mode;}
+namespace secure_group {
+  int decode(int, uint8_t, const uint8_t*, const uint8_t*, int, uint8_t* out, size_t){
+    ++secure_calls; memset(out,1,7); return secure_result;
+  }
+  void wipe(uint8_t* p,size_t n){memset(p,0,n);}
+}
+namespace Utils {
+  int MACThenDecrypt(const uint8_t*,uint8_t*,const uint8_t*,int){
+    ++legacy_calls; return legacy_result;
+  }
+}
+void onGroupDataRecvWithSecurity(Packet*,int,const GroupChannel&,uint8_t*,int,bool secure_authenticated){
+  ++delivered; highlighted=secure_authenticated;
+}
+void receive(Packet* pkt, GroupChannel* channels, int num) {
+  int i=1; uint8_t channel_hash=pkt->payload[0]; uint8_t* macAndData=&pkt->payload[i];
+''' + dispatch + r'''
+}
+void reset(){secure_calls=legacy_calls=delivered=0;highlighted=false;}
+int main(){
+  Packet pkt; pkt.payload[1]=0x81; // a header byte alone is never evidence
+  GroupChannel secure{1,{}},legacy{0,{}},blocked{-1,{}};
+  secure_result=7; legacy_result=7; reset(); receive(&pkt,&secure,1);
+  assert(secure_calls==1 && legacy_calls==0 && delivered==1 && highlighted);
+  secure_result=0; reset(); receive(&pkt,&secure,1);
+  assert(secure_calls==1 && legacy_calls==0 && delivered==0 && !highlighted);
+  reset(); receive(&pkt,&legacy,1);
+  assert(legacy_calls==1 && secure_calls==0 && delivered==1 && !highlighted);
+  legacy_result=0; reset(); receive(&pkt,&legacy,1);
+  assert(legacy_calls==1 && delivered==0);
+  reset(); receive(&pkt,&blocked,1);
+  assert(legacy_calls==0 && secure_calls==0 && delivered==0);
+  GroupChannel mixed[]={secure,legacy}; legacy_result=7; reset(); receive(&pkt,mixed,2);
+  assert(secure_calls==1 && legacy_calls==1 && delivered==1 && !highlighted);
+}
+''')
+    subprocess.run(["g++", "-std=c++17", str(d / "rx_security.cpp"), "-o", str(d / "rx_security")], check=True)
+    subprocess.run([str(d / "rx_security")], check=True)
+print("Receive dispatch: authenticated Secure only, failed/blocked/legacy cases: OK")

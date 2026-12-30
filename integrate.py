@@ -209,7 +209,6 @@ edit(c,'void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int le
 # Highlight only real Secure group previews; direct contacts and ordinary
 # group origins retain the exact upstream rendering.
 ui='src/helpers/ui/companion-new/UITask.cpp'
-edit(ui,'#include "UITask.h"','#include "UITask.h"\n#include <SecurePolicy.h>')
 edit(ui,'    char origin[62];','    char origin[62];\n    bool secure;')
 edit(ui,'  void addPreview(uint8_t path_count, const char* from_name, const char* msg) {',
      '  void addPreview(uint8_t path_count, const char* from_name, const char* msg, bool secure=false) {')
@@ -228,4 +227,57 @@ edit(ui,'    display.print(filtered_origin);\n\n    display.setCursor(0, 25);','
     display.setCursor(0, p->secure && display.isEink() ? 29 : 25);''')
 edit(ui,'  ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, channel_details.name, text);',
      '''  ((MsgPreviewScreen *) msg_preview)->addPreview(path_count, channel_details.name, text,
-      secure_group::classify(channel_details)==secure_group::Secure);''')
+      secure_authenticated);''')
+
+# Carry the result of the successful receive/decrypt path, never an untrusted
+# header bit or a name-based inference. Keep existing virtual callbacks usable
+# by other upstream consumers; only the companion preview consumes the metadata.
+mesh_cb='  virtual void onGroupDataRecv(Packet* packet, uint8_t type, const GroupChannel& channel, uint8_t* data, size_t len) { }'
+edit('src/Mesh.h',mesh_cb,mesh_cb+'''\n  virtual void onGroupDataRecvWithSecurity(Packet* packet, uint8_t type, const GroupChannel& channel,
+                                           uint8_t* data, size_t len, bool secure_authenticated) {
+    onGroupDataRecv(packet,type,channel,data,len);
+  }''')
+edit(m,'            onGroupDataRecv(pkt, pkt->getPayloadType(), channels[j], data, len);',
+       '            onGroupDataRecvWithSecurity(pkt, pkt->getPayloadType(), channels[j], data, len, mode > 0);')
+group_cb='  void onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel, uint8_t* data, size_t len) override;'
+edit(h,group_cb,group_cb+'''\n  void onGroupDataRecvWithSecurity(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel,
+                                   uint8_t* data, size_t len, bool secure_authenticated) override;''')
+text_cb='  virtual void onChannelMessageRecv(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t timestamp, const char *text) = 0;'
+edit(h,text_cb,text_cb+'''\n  virtual void onChannelMessageRecvWithSecurity(const mesh::GroupChannel& channel, mesh::Packet* pkt,
+                                                uint32_t timestamp, const char* text, bool secure_authenticated) {
+    onChannelMessageRecv(channel,pkt,timestamp,text);
+  }''')
+edit(b,'void BaseChatMesh::onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel, uint8_t* data, size_t len) {','''void BaseChatMesh::onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel, uint8_t* data, size_t len) {
+  onGroupDataRecvWithSecurity(packet,type,channel,data,len,false);
+}
+
+void BaseChatMesh::onGroupDataRecvWithSecurity(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel,
+                                               uint8_t* data, size_t len, bool secure_authenticated) {''')
+edit(b,'    onChannelMessageRecv(channel, packet, timestamp, (const char *) &data[5]);',
+       '    onChannelMessageRecvWithSecurity(channel, packet, timestamp, (const char *) &data[5], secure_authenticated);')
+companion_cb='  void onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint32_t timestamp,\n                            const char *text) override;'
+edit('examples/companion_radio/MyMesh.h',companion_cb,companion_cb+'''\n  void onChannelMessageRecvWithSecurity(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint32_t timestamp,
+                                        const char *text, bool secure_authenticated) override;''')
+edit(c,'void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint32_t timestamp,\n                                  const char *text) {','''void MyMesh::onChannelMessageRecv(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint32_t timestamp,
+                                  const char *text) {
+  onChannelMessageRecvWithSecurity(channel,pkt,timestamp,text,false);
+}
+
+void MyMesh::onChannelMessageRecvWithSecurity(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint32_t timestamp,
+                                              const char *text, bool secure_authenticated) {''')
+edit(c,'    _listener->onChannelMessageRecv(pkt, channel_details, text);',
+       '    _listener->onChannelMessageRecvWithSecurity(pkt, channel_details, text, secure_authenticated);')
+listener_cb='    virtual void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) = 0;'
+edit('src/helpers/MeshEventListener.h',listener_cb,listener_cb+'''\n    virtual void onChannelMessageRecvWithSecurity(mesh::Packet *pkt, ChannelDetails& channel_details,
+                                                  const char* text, bool secure_authenticated) {
+      onChannelMessageRecv(pkt,channel_details,text);
+    }''')
+ui_cb='  void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) override;'
+edit('src/helpers/ui/companion-new/UITask.h',ui_cb,ui_cb+'''\n  void onChannelMessageRecvWithSecurity(mesh::Packet *pkt, ChannelDetails& channel_details,
+                                        const char* text, bool secure_authenticated) override;''')
+edit(ui,'void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {','''void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {
+  onChannelMessageRecvWithSecurity(pkt,channel_details,text,false);
+}
+
+void UITask::onChannelMessageRecvWithSecurity(mesh::Packet *pkt, ChannelDetails& channel_details,
+                                              const char* text, bool secure_authenticated) {''')

@@ -12,7 +12,7 @@ MeshCore Secure Community è un'estensione indipendente del firmware [MeshCore](
 
 - Crittografia ChaCha20-Poly1305 (AEAD) per messaggi e dati dei soli gruppi Secure, con derivazione della chiave tramite HKDF-SHA256.
 - Selezione della modalità Secure tramite il nome `<NomeCanale>`, senza modifiche all'app MeshCore ufficiale.
-- Intestazione del canale Secure in negativo sul display del dispositivo, anche senza collegamento all'app. I messaggi ordinari mantengono la visualizzazione originale.
+- Intestazione del canale in negativo sul display del dispositivo, anche senza collegamento all'app, solo dopo autenticazione e decifratura Secure riuscite. I messaggi ordinari mantengono la visualizzazione originale.
 - Conservazione del comportamento tradizionale per messaggi diretti, gruppi ordinari e scoperta della rete.
 - Riscontro dei percorsi di più ripetitori per lo stesso messaggio Secure nell'app BLE, quando il dispositivo riceve le proprie trasmissioni inoltrate dalla rete.
 - Data del firmware generata automaticamente in fase di integrazione (UTC).
@@ -20,7 +20,7 @@ MeshCore Secure Community è un'estensione indipendente del firmware [MeshCore](
 
 ### Compatibilità e dispositivi collaudati
 
-Ultimo collaudo su hardware: 28 dicembre 2026, inclusa la nuova sintassi e la visualizzazione in negativo su OLED ed e-paper.
+Ultimo collaudo su hardware: 30 dicembre 2026, inclusa l'indicazione visiva basata sull'esito effettivo della decifratura Secure su OLED ed e-paper.
 
 | Modello | Variante | Esito su hardware |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ MeshCore Secure Community is an independent firmware extension for [MeshCore](ht
 
 - ChaCha20-Poly1305 authenticated encryption (AEAD) for Secure group messages and data, with HKDF-SHA256 key derivation.
 - Secure mode selected by an angle-delimited group name (`<ChannelName>`); no changes to the official MeshCore app.
-- Inverted Secure channel header on device displays, including when disconnected from the app. Ordinary message previews remain unchanged.
+- Inverted channel header on device displays, including when disconnected from the app, only after successful Secure authentication and decryption. Ordinary message previews remain unchanged.
 - Original behavior retained for direct messages, ordinary groups and network discovery.
 - Multiple repeater path reports for the same Secure message in the BLE app when a device receives its own transmissions relayed by the network.
 - Firmware build date generated at integration time (UTC).
@@ -74,7 +74,7 @@ MeshCore Secure Community is an independent firmware extension for [MeshCore](ht
 
 ### Compatibility and tested hardware
 
-Latest hardware validation: 28 December 2026, including the new syntax and inverted headers on OLED and e-paper.
+Latest hardware validation: 30 December 2026, including the visual indication based on actual Secure decryption results on OLED and e-paper.
 
 | Device | Variant | Hardware test |
 | --- | --- | --- |
